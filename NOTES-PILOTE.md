@@ -83,3 +83,52 @@ Toutes les commandes `unity command` ont reçu `--caller plugin --skill unity-pi
 5. **Critères d'acceptation visuels mesurables** : par exemple « la couleur moyenne de l'eau n'est pas saturée » ou « les objets dépassent du sol de X m ». Sinon, seul un regard humain ou un modèle de vision attrape les défauts esthétiques. Prévoir 2 à 3 boucles capture → correction.
 6. **Un test de build WebGL en CI** : `unity build` vers WebGL avec un budget de taille et de temps de chargement. Ce build n'a pas été lancé dans ce pilote : le module WebGL est installé, mais changer de plateforme réimporte le projet.
 7. **Des tests Play mode versionnés.** Transformer `ProbePlay.cs` et `ProbeInput.cs` en tests du Test Runner, lancés par `unity command test run --mode playmode`, pour que la vérification se rejoue sans agent.
+
+---
+
+# Étape 2 : Git, build WebGL et GitHub Pages
+
+## Résultat
+
+| | |
+|---|---|
+| Commits sur `main` | `cc5a897` « Pilote : scène Ile », `de99d2e` « Build WebGL », puis ce complément aux notes |
+| Dépôt distant | https://github.com/Keewee-IA-Corp/ile-unity (public), poussé sans demande d'authentification (Git Credential Manager avait déjà un jeton) |
+| Script de build | `Assets/Editor/WebGLBuild.cs` (menu *Build > WebGL (GitHub Pages)*, ou `WebGLBuild.Build` en batch) |
+| Sortie | `docs/index.html`, `docs/Build/`, `docs/TemplateData/`, `docs/.nojekyll` |
+| **Durée du build** | **270 s** selon le BuildReport d'Unity ; **~290 s** en temps réel, bascule de plateforme comprise (premier build WebGL, cache vide) |
+| **Taille de `docs/`** | **13,2 Mo** (13 175 180 octets) : `.wasm` 9,0 Mo, `.data` 3,4 Mo, `framework.js` 73 Ko, `loader.js` 48 Ko (tout en gzip) |
+| Console | 0 erreur, 0 avertissement pendant le build |
+
+## Choix de compression : Gzip + Decompression Fallback
+
+GitHub Pages ne renvoie pas `Content-Encoding: gzip` pour des fichiers déjà compressés. Avec la compression « native » d'Unity, le navigateur recevrait donc du gzip brut et le chargement échouerait. Deux options marchent :
+
+- **Disabled** : fichiers non compressés, ~3 fois plus gros sur le disque et dans le dépôt Git. Le chargement ne dépend que de la compression à la volée de GitHub, qui n'est pas garantie pour le `.data` (servi en `application/octet-stream`).
+- **Gzip + Decompression Fallback (retenu)** : fichiers `.unityweb` compressés, et le loader les décompresse lui-même en JavaScript si le serveur n'envoie pas l'en-tête. Le téléchargement et le dépôt restent petits, et ça fonctionne sur n'importe quel hébergeur statique. Le coût est une décompression JS un peu plus lente au démarrage, négligeable ici.
+  Brotli + fallback compresse mieux, mais sa décompression en JS est nettement plus lente : Gzip est le meilleur compromis.
+
+Réglages appliqués par le script : `compressionFormat = Gzip`, `decompressionFallback = true`, `nameFilesAsHashes = false`, `dataCaching = true`, `productName = "Ile"`.
+
+## Difficultés rencontrées
+
+1. **`unity build` refuse `--execute-method` quand l'éditeur a le projet ouvert** (« a build through the open Editor takes only a target and an output path »). De plus, la cible WebGL *exige* un `--execute-method` ou un Build Profile. Il fallait donc soit fermer l'éditeur de l'utilisateur, soit lancer le build dans l'éditeur ouvert.
+   → Solution : `unity command script run --detach --file AgentScripts/RunWebGLBuild.cs --entry RunWebGLBuild.Go -- --timeout 3000`, puis `unity job wait <id>`. Le build bloque le thread principal pendant ~5 min : pendant ce temps, `editor status` ne répond pas.
+2. **Fichiers modifiés par le build lui-même** : URP réécrit le *shader prefiltering* dans `Mobile_RPAsset`, `UniversalRenderPipelineGlobalSettings` et `GraphicsSettings`. C'est normal ; ces fichiers ont été commités avec le build.
+3. **Dossier `Data/Plugins` créé à la racine** (sortie intermédiaire de Burst pour wasm, ~290 Ko) : ajouté au `.gitignore`.
+4. **Test local du build non fait** : le lancement d'un serveur HTTP local a été bloqué par la sécurité de la session (ma commande d'arrêt du serveur était trop large). J'ai seulement vérifié la cohérence des fichiers (en-tête gzip `1f 8b`, chemins dans `index.html`). `unity build run` aurait servi le build en local, mais il ne connaît que les builds lancés par `unity build`.
+5. **GitHub Pages n'est pas activé** sur le dépôt (`has_pages: false`) et le CLI `gh` n'est pas installé : l'activation reste manuelle.
+6. Avertissements CRLF de Git à chaque `add` (`core.autocrlf=true` global). Ils sont sans conséquence ; un `.gitattributes` permettrait de figer les fins de ligne.
+
+## Pistes pour alléger le build (13 Mo → probablement < 8 Mo)
+
+- `managedStrippingLevel` à *High* et IL2CPP *Optimize Size* ; *Exceptions = None* en release.
+- Le `.data` (3,4 Mo) est surtout composé de shaders URP : désactiver les fonctionnalités URP inutilisées (SSAO, decals, Forward+, HDR) dans l'asset utilisé par WebGL, et utiliser un seul niveau de qualité.
+- Retirer les modules et packages inutilisés (2D, Physics2D, Terrain, Vehicles, Cloth, Video, XR, Multiplayer…).
+
+## Pour un agent sans supervision (complément)
+
+- Prévoir soit un **éditeur fermé** (build en batch avec `unity build --execute-method`, plus simple et plus fiable), soit l'approche `script run --detach` + `job wait` documentée ci-dessus.
+- Installer **`gh`** (ou fournir un jeton avec le droit *Pages*) pour activer Pages et vérifier le déploiement (`gh api repos/<org>/<repo>/pages`) sans intervention humaine.
+- Ajouter un **smoke test du build** : un serveur statique local puis un navigateur headless qui attend que `createUnityInstance` se résolve et prend une capture.
+- Suivre la taille de `docs/` à chaque commit (budget en Mo) : un build WebGL commité dans Git alourdit l'historique à chaque version. À terme, mieux vaut un déploiement par GitHub Actions (artefact Pages) qu'un `docs/` versionné.
