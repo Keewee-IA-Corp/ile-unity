@@ -1,0 +1,54 @@
+# --- Unity : dossiers générés ---
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+
+# Fichiers .meta de dossiers ignorés
+/[Aa]ssets/AssetStoreTools*
+
+# --- IDE ---
+.vs/
+.vscode/
+.idea/
+.gradle/
+ExportedObj/
+.consulo/
+*.csproj
+*.unityproj
+*.sln
+*.slnx
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# --- Builds et crash reports ---
+*.apk
+*.aab
+*.unitypackage
+*.app
+crashlytics-buildid.txt
+sysinfo.txt
+
+# --- Pipeline / agent : artefacts temporaires ---
+/[Aa]gent[Ss]cripts/**/*.dll
+/[Aa]gent[Ss]cripts/**/bin/
+/[Aa]gent[Ss]cripts/**/obj/
+
+# --- OS ---
+.DS_Store
+Thumbs.db
+desktop.ini
